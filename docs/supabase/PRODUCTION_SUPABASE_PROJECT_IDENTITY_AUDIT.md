@@ -81,14 +81,29 @@ very commit whose documentation, migrations and audit describe
 `gbxhmffsbsfhdrfuwurx` as the target. The project is `gitForkProtection: true`,
 `productionBranch: main`, private.
 
-### 2.4 Only one project can be the live one
+### 2.4 A third, independent signal — the CI "Supabase Preview" check
+
+The PR's status checks include **"Supabase Preview — skipping"**, whose URL is
+`https://supabase.com/dashboard/project/fhrmsrumsraprvutrpeo/branches`.
+
+That is the Supabase↔GitHub integration wired to **branch previews** of the
+abandoned project `fhrmsrumsraprvutrpeo` — *not* production. It corroborates
+§2.2 from the opposite direction: the project that the DevOps integration
+touches for branch previews is the empty one, while the live storefront's data
+lives in `gbxhmffsbsfhdrfuwurx`.
+
+This is consistent with the abandoned project being the one that was wired to
+the tooling and then superseded, and with production having been built
+out-of-band (which is also why it has no migration ledger — §2.5).
+
+### 2.5 Only one project can be the live one
 
 A Vercel project resolves `SUPABASE_URL` to exactly one Supabase project. The
 production database *is* whichever project serves the 16 accounts and 5 orders.
 Only `gbxhmffsbsfhdrfuwurx` holds them. A live storefront cannot be running
 against an empty database and simultaneously have produced those rows.
 
-### 2.5 The migration ledger lives on the *abandoned* project, not on production
+### 2.6 The migration ledger lives on the *abandoned* project, not on production
 
 This is the single most consequential detail for Task C, and it was not visible
 in PR #157:
