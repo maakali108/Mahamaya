@@ -18,7 +18,7 @@
 | PR | **#157 — OPEN, unmerged** |
 | base | `main` |
 | starting SHA | `9ba9c03` |
-| **final SHA** | **`eb0c300`** |
+| **final SHA** | **the PR #157 head** (see the PR; a doc cannot hard-code the SHA of the commit that contains it) |
 | CI | required: green **on the exact final SHA** |
 
 **A separate PR #158 is not possible:** GitHub allows one open PR per
