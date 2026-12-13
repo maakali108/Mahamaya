@@ -1,4 +1,15 @@
 # Official Supabase remote migration status — 2026-10-30
+>
+> **⚠️ PROJECT IDENTITY CORRECTION (2026-12-13) — read before acting on this file.**
+> This document describes the Supabase project **`fhrmsrumsraprvutrpeo`**
+> (`Maharani-mart`). `PRODUCTION_SUPABASE_PROJECT_IDENTITY_AUDIT.md` has since
+> established that this project is **abandoned and empty** (0 profiles, 0 orders,
+> 0 products) and is **not** production. The live production database is
+> **`gbxhmffsbsfhdrfuwurx`** (`maharanimaa`), which holds all 16 accounts and 5
+> orders and — unlike this project — has **no `supabase_migrations` ledger**.
+> The observations below remain true *for `fhrmsrumsraprvutrpeo`*; they must not
+> be read as statements about production. Do not run migrations against, or infer
+> production state from, the project named here.
 
 ## Focused read-only recheck — 2026-10-30 10:20 UTC
 
