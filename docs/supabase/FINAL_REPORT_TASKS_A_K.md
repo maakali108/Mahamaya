@@ -1,7 +1,13 @@
 # Final Report — Tasks A–K
 
-**Branch:** `arena/57cd7a11-maharani-mart` · **PR:** #158 (open, unmerged)
-**Reviewed at:** `6e79a39` (PR #157 head) → new commits on top
+**Branch:** `arena/57cd7a11-maharani-mart` · **PR:** #157 (open, unmerged)
+**Reviewed at:** `6e79a39` (original PR #157 head) → final HEAD **`f4c3c46`**
+
+> **Note on PR numbering:** a standalone **PR #158 could not be created** — GitHub
+> allows only one open PR per head→base pair, and this branch already had #157.
+> The session rule is one branch with no new branches, so the A–K work landed on
+> #157, whose title and description were updated to match. This is stated here so
+> the owner is not surprised that "#158" does not exist.
 **Date:** 2026-12-13
 **Production changes: NONE.** No production SQL, no migration, no deploy, no
 account created, no ACL altered, no Vercel/Supabase linkage change, no secret read.
@@ -222,6 +228,7 @@ These are **owner decisions** (P0), not code changes. Nothing was deactivated.
 |---|---|
 | `npx tsc --noEmit` | ✅ **0 errors** |
 | `npx next build` | ✅ **compiled successfully in 23.2s** |
+| **CI on final HEAD `f4c3c46`** | ✅ **Web checks (typecheck, lint, tests, build) — pass, 6m37s** |
 | `npx eslint .` | ✅ **0 problems** |
 | full `vitest run` | ✅ **302 files / 4434 tests passed** (was 301/4428) |
 | new checkout auth suite | ✅ **6/6** |
