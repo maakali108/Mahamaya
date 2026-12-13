@@ -88,7 +88,7 @@ typically 12%, cosmetics 18%. Escalated to the CA — **rate not asserted.**
 | name | `Maa kali enterprises` |
 | **GSTIN** | **NULL** |
 | `created_by` | **NULL**; created by the sole `super_admin` on 2026-10-18 |
-| email | `adinathsahu849@gmail.com` (not the owner's) |
+| email | `adinathsahu849@… (redacted: legal-seller contact)` (not the owner's) |
 | `contact_name` | a **phone number**, not a name |
 | linked profiles / products / orders | **zero — no references at all** |
 | controls a workflow? | **YES** — it holds `uq_sellers_single_active` |
@@ -109,7 +109,7 @@ is the alternative if it turns out to be a trading name of AJAY GENERAL.
 
 | question | answer |
 |---|---|
-| account | `maakalienterprisesb2b@gmail.com`, id `41050e9a…` |
+| account | `maakalienterprisesb2b@… (owner-confirmed control)`, id `41050e9a…` |
 | count | **exactly 1** (index-enforced) |
 | **does Ayush Kumar have an account?** | **yes — 7. NONE is privileged.** Two are literally named "Ayush Kumar", as `staff` and `salesman` |
 | active? | **yes — last sign-in 2026-12-11**, email confirmed, not banned |
@@ -244,7 +244,7 @@ today.
 |---|---|---|
 | **D-1** | withhold the 6 HIGH-confidence products | **🔴 now** |
 | **D-2** | withhold the 10 review products until cartons seen | **🔴 now** |
-| **D-3** | **confirm who controls `maakalienterprisesb2b@gmail.com`** | **🔴 now** |
+| **D-3** | **confirm who controls `maakalienterprisesb2b@… (owner-confirmed control)`** | **🔴 now** |
 | **D-4** | legal seller: real / legacy / test? + GSTIN | 🟠 high |
 | **D-5** | CA review of 5% GST + NULL HSN | 🟠 high |
 | **D-6** | approve 0132 → 0133 (after D-08) | 🟡 medium |

@@ -32,7 +32,7 @@ task.
 |---|---|---|---|---|
 | **D-1** | Withhold the 6 HIGH-confidence products (3 food + 3 Schedule H) | **🔴 NOW** | customers being sold drugs | yes/no |
 | **D-2** | Withhold the 10 `OWNER_REVIEW_REQUIRED` products until cartons are seen | 🔴 NOW | 10 unverifiable skin-lightening/medicated items | yes/no |
-| **D-3** | **Confirm who controls `maakalienterprisesb2b@gmail.com`** | **🔴 NOW** | everything security-related | yes/no + who |
+| **D-3** | **Confirm who controls `maakalienterprisesb2b@… (owner-confirmed control)`** | **🔴 NOW** | everything security-related | yes/no + who |
 | **D-4** | Legal seller identity: is `Maa kali enterprises` real, legacy or test? | 🟠 HIGH | invoicing, GST, D-08 scope | yes/no + GSTIN |
 | **D-5** | CA to review the flat **5% GST / NULL HSN** on all 17 | 🟠 HIGH | tax exposure | CA determination |
 | **D-6** | Approve 0132 → 0133 after D-08 | 🟡 MEDIUM | retailer signup fix | yes/no |

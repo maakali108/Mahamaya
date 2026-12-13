@@ -18,7 +18,7 @@ transferred or merged.
 | `pan` | **present** (value withheld from this document) |
 | `contact_name` | **`8987023959`** — a phone number in a name field |
 | `phone` | `8987023959` |
-| `email` | **`adinathsahu849@gmail.com`** |
+| `email` | **`adinathsahu849@… (redacted: legal-seller contact)`** |
 | `address_line` | `Near Shiv mandir belaganj` |
 | `status` | **`active`** |
 | `reviewed_at` | 2026-10-18 |
@@ -47,7 +47,7 @@ The audit trail is unambiguous:
 | `insert` | 2026-10-18 | profile `41050e9a-50aa-4345-91f4-6661f103f4da` — **`super_admin`** |
 | `update` | 2026-10-18 | the same `super_admin` |
 
-That profile is the **sole Super Admin** (`maakalienterprisesb2b@gmail.com`).
+That profile is the **sole Super Admin** (`maakalienterprisesb2b@… (owner-confirmed control)`).
 So the record was inserted by the owner-account itself, on one day, and then
 updated once. It was **not** created by a public seller application flow.
 
