@@ -52,7 +52,7 @@ export interface TableDefinition {
   protectionReason?: string;
 }
 
-const REDACTED = ['password', 'password_hash', 'encrypted_password', 'token', 'otp', 'secret', 'api_key', 'service_role_key'];
+const REDACTED = ['password', 'token', 'otp', 'secret', 'apikey', 'servicerole', 'credential', 'authorization', 'cookie', 'connectionstring', 'databaseurl', 'email', 'phone', 'mobile', 'error'];
 
 export const TABLE_REGISTRY: TableDefinition[] = [
   {
@@ -472,19 +472,25 @@ export function canPermanentlyDelete(def: TableDefinition): boolean {
   return def.protection === 'deletable';
 }
 
-/** Redact sensitive columns from a row before it leaves the server. */
+/** Redact sensitive columns and nested JSON keys before data leaves the server. */
 export function redactRow(def: TableDefinition, row: Record<string, unknown>): Record<string, unknown> {
-  const sensitive = new Set([...def.sensitiveColumns, ...REDACTED]);
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(row)) {
-    const lower = key.toLowerCase();
-    if (sensitive.has(lower) || REDACTED.some((s) => lower.includes(s))) {
-      out[key] = '[REDACTED]';
-    } else {
-      out[key] = value;
-    }
+  const normalize = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const sensitive = new Set(def.sensitiveColumns.map(normalize));
+  const seen = new WeakSet<object>();
+  function redact(value: unknown): unknown {
+    if (value === null || typeof value !== 'object') return value;
+    if (seen.has(value)) return '[REDACTED]';
+    seen.add(value);
+    if (value instanceof Error) return '[REDACTED]';
+    if (Array.isArray(value)) return value.map(redact);
+    return Object.fromEntries(Object.entries(value).map(([key, nested]) => {
+      const normalized = normalize(key);
+      return [key, sensitive.has(normalized) || REDACTED.some((term) => normalized.includes(term))
+        ? '[REDACTED]'
+        : redact(nested)];
+    }));
   }
-  return out;
+  return redact(row) as Record<string, unknown>;
 }
 
 /** Escape a CSV cell (RFC 4180). */

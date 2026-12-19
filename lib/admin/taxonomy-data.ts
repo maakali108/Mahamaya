@@ -1,4 +1,5 @@
 import 'server-only';
+import { logAdminLoadFailure } from '@/lib/diagnostics/admin-load';
 
 import type { createClient } from '@/lib/supabase/server';
 import { ADMIN_PAGE_SIZE } from '@/lib/admin/catalog-query';
@@ -150,7 +151,10 @@ async function loadTaxonomyBatch<Row extends object>(
       : 'id, name, logo_url, is_active, created_at';
   const query = applyTaxonomyFilters(supabase.from(table).select(columns), params);
   const { data, error } = await applyCursor(applyKeysetOrder(query, order), cursor, order, ADMIN_PAGE_SIZE);
-  if (error) throw new Error(error.message);
+  if (error) {
+    logAdminLoadFailure(table === 'categories' ? 'catalog.categories.list' : 'catalog.brands.list', error);
+    throw new Error('Catalog list could not be loaded.');
+  }
   const rows = (data ?? []) as unknown as Row[];
   return toListBatch(rows, ADMIN_PAGE_SIZE, (row) => keysetCursorFor(row, order));
 }
@@ -224,8 +228,11 @@ async function loadCounts(supabase: SupabaseClient, table: 'categories' | 'brand
     supabase.from(table).select('id', { count: 'exact', head: true }),
     supabase.from(table).select('id', { count: 'exact', head: true }).eq('is_active', true),
   ]);
-  if (all.error) throw new Error(all.error.message);
-  if (activeOnly.error) throw new Error(activeOnly.error.message);
+  const error = all.error ?? activeOnly.error;
+  if (error) {
+    logAdminLoadFailure(table === 'categories' ? 'catalog.categories.count' : 'catalog.brands.count', error);
+    throw new Error('Catalog counts could not be loaded.');
+  }
   return { total: all.count ?? 0, active: activeOnly.count ?? 0 };
 }
 

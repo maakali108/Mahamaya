@@ -3,6 +3,7 @@ import { requirePagePermission } from '@/lib/admin/guard';
 import { Card } from '@/components/ui/card';
 import { DatabaseManager } from '@/components/database-management/manager';
 import { TABLE_REGISTRY } from '@/lib/database-management/registry';
+import { logAdminLoadFailure } from '@/lib/diagnostics/admin-load';
 import {
   browseRecordsAction,
   getTableOverviewAction,
@@ -52,7 +53,10 @@ export default async function DatabaseManagementPage({
       from: searchParams.from,
       to: searchParams.to,
     }),
-  ]);
+  ]).catch((error: unknown) => {
+    logAdminLoadFailure('database.page.load', error);
+    throw new Error('Database management data could not be loaded.');
+  });
 
   return (
     <div className="space-y-6">

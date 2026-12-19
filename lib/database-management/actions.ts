@@ -1,10 +1,11 @@
 'use server';
 
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { createClient, createServiceRoleClient } from '@/lib/supabase/server';
 import { requireSuperAdmin } from '@/lib/admin/control-center/guard';
 import { runCleanupDryRun } from '@/lib/admin/cleanup-actions';
+import { logAdminLoadFailure } from '@/lib/diagnostics/admin-load';
 import {
   MAX_BROWSE_PAGE_SIZE,
   MAX_BULK_DELETE_IDS,
@@ -35,16 +36,9 @@ import {
  *  - Protected tables (orders, payments, ledgers, audit/security,
  *    compliance, profiles, retailers, ...) are refused server-side for
  *    permanent deletion — the UI cannot override this.
- *  - Destructive execution requires: a short-lived SINGLE-USE HMAC
- *    confirmation token (nonce + consumed-token registry, reserved before
- *    deleting) bound to actor+table+ids+count+backup, a typed
- *    confirmation (the exact table name), a backup checksum for bulk
- *    operations, a pre-delete existence check (concurrency guard), and
- *    a strict audit insert BEFORE the delete (the delete aborts if the
- *    audit row cannot be written). Reported deleted counts are verified
- *    against remaining rows, never assumed.
- *  - Backups are CSV exports DOWNLOADED to the operator's device; the
- *    server does not store backup files. Checksums are SHA-256.
+ *  - Record and storage deletion execution is disabled until an atomic,
+ *    database-backed token reservation is separately implemented and reviewed.
+ *  - CSV exports are redacted extracts, not restorable database backups.
  */
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -115,47 +109,11 @@ function verifyToken(token: string, expected: Omit<TokenPayload, 'v' | 'exp' | '
   return payload;
 }
 
-const CONSUMED_TOKENS_KEY = 'database_deletion_consumed_tokens';
-const MAX_CONSUMED_TOKENS = 500;
-
-function tokenHash(token: string): string {
-  return createHash('sha256').update(token, 'utf8').digest('hex').slice(0, 32);
-}
-
-/**
- * Single-use enforcement: a confirmation token may execute at most once.
- * The token hash is reserved (recorded) BEFORE the delete runs, so a
- * replay — including a concurrent duplicate request — is refused. If the
- * delete itself then fails, the token stays consumed and the operator
- * must prepare a fresh preview (fail-closed).
- */
-async function reserveToken(supabase: Supabase, token: string): Promise<void> {
-  const hash = tokenHash(token);
-  const { data } = await supabase
-    .from('platform_settings' as never)
-    .select('value')
-    .eq('key', CONSUMED_TOKENS_KEY)
-    .maybeSingle<{ value: unknown }>();
-  const existing = Array.isArray(data?.value) ? (data!.value as Array<{ hash?: unknown; at?: unknown }>) : [];
-  if (existing.some((entry) => entry.hash === hash)) {
-    throw new Error('This confirmation token was already used. Prepare a fresh deletion preview.');
-  }
-  const cutoff = Date.now() - TOKEN_TTL_MS - 60 * 60 * 1000;
-  const pruned = existing.filter(
-    (entry) => typeof entry.at === 'number' && entry.at > cutoff,
-  );
-  pruned.push({ hash, at: Date.now() });
-  const { error } = await supabase.from('platform_settings' as never).upsert(
-    {
-      key: CONSUMED_TOKENS_KEY,
-      value: pruned.slice(-MAX_CONSUMED_TOKENS) as never,
-      description: 'Single-use registry for database-management deletion confirmation tokens (hashes only, never tokens).',
-    } as never,
-    { onConflict: 'key' },
-  );
-  if (error) {
-    throw new Error(`Could not reserve the confirmation token (${error.message}); the deletion was aborted.`);
-  }
+/** Fail closed: the old read-then-upsert registry was not atomic and could
+ * accept concurrent replays. A database-backed atomic reservation must be
+ * designed, reviewed and deployed separately before deletion can be enabled. */
+async function reserveToken(): Promise<void> {
+  throw new Error('Deletion is temporarily disabled pending an atomic replay protection upgrade.');
 }
 
 /** Count rows currently present for the given IDs (concurrency guard). */
@@ -168,7 +126,7 @@ async function countExistingIds(
     .from(table as never)
     .select('id', { count: 'exact', head: true })
     .in('id', ids as never);
-  if (error) throw new Error(`Could not verify records before deletion: ${error.message}`);
+  if (error) throw new Error('Could not verify records before deletion.');
   return count ?? 0;
 }
 
@@ -190,7 +148,7 @@ async function auditOrThrow(
     reason,
   } as never);
   if (error) {
-    throw new Error(`Audit log entry failed (${error.message}); the action was aborted.`);
+    throw new Error('Audit log entry failed; the action was aborted.');
   }
 }
 
@@ -260,7 +218,7 @@ export async function getTableOverviewAction(table: string): Promise<TableOvervi
     rowCount: error ? null : count ?? null,
     lastUpdated,
     columns,
-    canDelete: canPermanentlyDelete(def),
+    canDelete: false, // Disabled until atomic token consumption is available.
     canArchive: Boolean(def.archiveColumn),
   };
 }
@@ -309,7 +267,10 @@ export async function browseRecordsAction(table: string, filters: BrowseFilters)
   query = query.range((page - 1) * pageSize, page * pageSize - 1);
 
   const { data, count, error } = await query;
-  if (error) throw new Error(`Records could not be loaded: ${error.message}`);
+  if (error) {
+    logAdminLoadFailure('database.records.load', error);
+    throw new Error('Records could not be loaded.');
+  }
 
   const rows = ((data ?? []) as Record<string, unknown>[]).map((row) => redactRow(def, row));
   const total = count ?? rows.length;
@@ -335,7 +296,7 @@ export async function getRecordDetailAction(table: string, id: string): Promise<
 
   const supabase = (await createClient());
   const { data, error } = await supabase.from(table as never).select('*').eq('id', id).maybeSingle();
-  if (error) throw new Error(`Record could not be loaded: ${error.message}`);
+  if (error) throw new Error('Record could not be loaded.');
   if (!data) throw new Error('Record not found.');
 
   const relatedCounts: RecordDetail['relatedCounts'] = [];
@@ -387,7 +348,7 @@ export async function exportRecordsAction(
   query = query.limit(MAX_EXPORT_ROWS);
 
   const { data, error } = await query;
-  if (error) throw new Error(`Export failed: ${error.message}`);
+  if (error) throw new Error('Export failed.');
   const rows = ((data ?? []) as Record<string, unknown>[]).map((row) => redactRow(def, row));
   const csv = rowsToCsv(rows);
   const hash = checksum(csv);
@@ -397,7 +358,7 @@ export async function exportRecordsAction(
     user.id,
     'DATABASE_EXPORT',
     null,
-    { table, rowCount: rows.length, hash, filters: { search: filters.search ?? null, status: filters.status ?? null } },
+    { table, rowCount: rows.length, hash },
     'Super Admin exported records from Database Management',
   );
 
@@ -436,7 +397,7 @@ async function buildPreview(
     .from(def.table as never)
     .select('*')
     .in('id', ids as never);
-  if (error) throw new Error(`Deletion preview failed: ${error.message}`);
+  if (error) throw new Error('Deletion preview failed.');
   const rows = (data ?? []) as Record<string, unknown>[];
   const foundIds = rows.map((r) => String(r.id));
   if (foundIds.length === 0) throw new Error('None of the selected records were found.');
@@ -569,9 +530,8 @@ export async function executeDeletionAction(input: {
   });
 
   const supabase = (await createClient());
-  // Single-use: reserve the token BEFORE deleting so a replay or a
-  // concurrent duplicate request is refused (fail-closed).
-  await reserveToken(supabase, input.token);
+  // Fail closed until atomic replay protection is available.
+  await reserveToken();
 
   // Concurrency guard: the previewed records must still all exist. If a
   // concurrent request already removed some, abort instead of reporting
@@ -597,7 +557,7 @@ export async function executeDeletionAction(input: {
   const { error } = await supabase.from(def.table as never).delete().in('id', ids as never);
   if (error) {
     throw new Error(
-      `Deletion failed and nothing was deleted: ${error.message}. Related records may protect these rows — archive them instead.`,
+      'Deletion failed. Verify the current state before retrying.',
     );
   }
 
@@ -654,7 +614,7 @@ export async function prepareCriteriaDeletionAction(
   query = query.limit(MAX_CRITERIA_DELETE_ROWS + 1);
 
   const { data, error } = await query;
-  if (error) throw new Error(`Criteria preview failed: ${error.message}`);
+  if (error) throw new Error('Criteria preview failed.');
   const ids = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
   if (ids.length === 0) throw new Error('No records match these criteria.');
   if (ids.length > MAX_CRITERIA_DELETE_ROWS) {
@@ -708,8 +668,8 @@ export async function executeCriteriaDeletionAction(input: {
   });
 
   const supabase = (await createClient());
-  // Single-use reservation + concurrency guard (see executeDeletionAction).
-  await reserveToken(supabase, input.token);
+  // Fail closed until atomic replay protection is available.
+  await reserveToken();
   const existing = await countExistingIds(supabase, def.table, ids);
   if (existing !== ids.length) {
     throw new Error(
@@ -727,7 +687,7 @@ export async function executeCriteriaDeletionAction(input: {
   );
 
   const { error } = await supabase.from(def.table as never).delete().in('id', ids as never);
-  if (error) throw new Error(`Deletion failed and nothing was deleted: ${error.message}`);
+  if (error) throw new Error('Deletion failed. Verify the current state before retrying.');
 
   const remaining = await countExistingIds(supabase, def.table, ids);
   revalidatePath('/admin/database-management');
@@ -755,7 +715,7 @@ export async function archiveRecordAction(table: string, id: string): Promise<vo
       .from(table as never)
       .update({ [def.archiveColumn]: value } as never)
       .eq('id', id as never);
-    if (error) throw new Error(`Archive failed: ${error.message}`);
+    if (error) throw new Error('Archive failed. Verify the current state before retrying.');
   }
 
   const supabase = (await createClient());
@@ -780,7 +740,7 @@ export async function restoreRecordAction(table: string, id: string): Promise<vo
       .from(table as never)
       .update({ [def.archiveColumn]: value } as never)
       .eq('id', id as never);
-    if (error) throw new Error(`Restore failed: ${error.message}`);
+    if (error) throw new Error('Restore failed. Verify the current state before retrying.');
   }
 
   const supabase = (await createClient());
@@ -917,8 +877,8 @@ export async function deleteUnusedFilesAction(input: {
   });
 
   const supabase = (await createClient());
-  // Single-use reservation: the same token cannot delete twice.
-  await reserveToken(supabase, input.token);
+  // Fail closed until atomic replay protection is available.
+  await reserveToken();
   await auditOrThrow(
     supabase,
     user.id,
@@ -960,5 +920,11 @@ export async function issueStorageDeleteToken(files: Array<{ bucket: string; pat
 
 export async function runTemporaryDataDryRunAction() {
   await requireSuperAdmin();
-  return runCleanupDryRun();
+  try {
+    const result = await runCleanupDryRun();
+    if (!result.ok) return { ok: false as const, error: 'Cleanup dry run failed.' };
+    return { ...result, report: { ...result.report, errors: (result.report.errors ?? []).map(() => ({ target_key: 'unavailable', message: 'Details unavailable.' })) } };
+  } catch {
+    return { ok: false as const, error: 'Cleanup dry run failed.' };
+  }
 }
