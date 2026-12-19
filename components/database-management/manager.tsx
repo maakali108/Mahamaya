@@ -140,6 +140,9 @@ export function DatabaseManager({
 
   return (
     <div className="space-y-6">
+      <p className="rounded-lg border border-error-100 bg-error-50 px-3 py-2 text-sm text-error-700">
+        Permanent record and storage file deletion are temporarily disabled until atomic replay protection is available. CSV exports are not database backups.
+      </p>
       {message ? (
         <p className="rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900">{message}</p>
       ) : null}
@@ -201,7 +204,7 @@ export function DatabaseManager({
               <div>
                 <dt className="text-xs uppercase tracking-wide text-ink-500">Deletion</dt>
                 <dd className="font-medium">
-                  {overview.canDelete ? 'Allowed with safeguards' : overview.protection === 'protected' ? 'Permanently disabled (protected)' : 'Archive only'}
+                  {overview.protection === 'deletable' ? 'Temporarily disabled' : overview.protection === 'protected' ? 'Permanently disabled (protected)' : 'Archive only'}
                 </dd>
               </div>
             </dl>
@@ -464,8 +467,8 @@ export function DatabaseManager({
             </CardHeader>
             <p className="text-sm text-ink-600">
               Scans storage buckets for objects not referenced by product images, banners, brand/category media,
-              avatars or retailer documents. Deletion requires typed confirmation and is audited. Verify each file
-              before deleting — a missing reference table makes its files appear here.
+              avatars or retailer documents. Results are candidates only: missing references can produce false positives.
+              File deletion is temporarily disabled.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
@@ -486,6 +489,7 @@ export function DatabaseManager({
                   size="sm"
                   variant="outline"
                   className="text-error-700"
+                  disabled
                   onClick={() =>
                     run(async () => {
                       const files = unusedFiles

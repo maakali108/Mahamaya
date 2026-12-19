@@ -1,4 +1,5 @@
 import { KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { requireSuperAdminPage } from '@/lib/admin/control-center/guard';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
@@ -167,6 +168,11 @@ export default async function AccountsPage() {
             change a product, price, stock, order, invoice, user or payment.
           </li>
         </ul>
+      </div>
+
+      <div>
+        <Link href="/admin/team/new" className="inline-flex min-h-11 items-center rounded-xl bg-ink-950 px-4 text-sm font-semibold text-white">Add account</Link>
+        <p className="mt-2 text-xs text-ink-500">Choose Business Admin or Chartered Accountant and enter their mobile number and password yourself.</p>
       </div>
 
       <Card>

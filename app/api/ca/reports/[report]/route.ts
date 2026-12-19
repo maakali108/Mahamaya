@@ -53,7 +53,7 @@ export async function GET(
     .returns<Record<string, unknown>>();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 503 });
+    return NextResponse.json({ error: 'Report export is temporarily unavailable.' }, { status: 503 });
   }
 
   const payload = (data ?? {}) as { rows?: Record<string, unknown>[] };

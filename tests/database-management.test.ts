@@ -79,6 +79,17 @@ describe('redaction and export helpers', () => {
     expect(row.role).toBe('retailer');
   });
 
+  it('redacts secret-like keys recursively in nested JSON and arrays', () => {
+    const def = getTableDefinition('products')!;
+    const row = redactRow(def, {
+      name: 'safe',
+      metadata: { nested: [{ password: 'do-not-expose', details: { api_token: 'hidden', label: 'ok' } }] },
+    });
+    expect(row).toEqual({ name: 'safe', metadata: { nested: [{ password: '[REDACTED]', details: { api_token: '[REDACTED]', label: 'ok' } }] } });
+    expect(JSON.stringify(row)).not.toContain('do-not-expose');
+    expect(JSON.stringify(row)).not.toContain('hidden');
+  });
+
   it('escapes CSV cells and builds RFC-4180 output', () => {
     expect(csvCell('a,b')).toBe('"a,b"');
     expect(csvCell('say "hi"')).toBe('"say ""hi"""');
@@ -95,5 +106,19 @@ describe('redaction and export helpers', () => {
     expect(checksum('abc')).toBe(checksum('abc'));
     expect(checksum('abc')).not.toBe(checksum('abd'));
     expect(checksum('')).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+describe('defensive database management redaction', () => {
+  it('handles mixed nested arrays, differently styled secret keys, PII, errors and cycles', () => {
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    const output = redactRow(getTableDefinition('products')!, {
+      metadata: [null, 12, false, { APIKey: 'key', serviceRoleKey: 'key2', connectionString: 'postgres://private', userEmail: 'person@example.test', mobile_number: '123', OneTimeOTP: '123456', credentials: 'private', detail: new Error('private exception'), cycle }],
+    });
+    const serialized = JSON.stringify(output);
+    for (const secret of ['key2', 'postgres://private', 'person@example.test', '123456', 'private exception']) expect(serialized).not.toContain(secret);
+    expect(serialized).toContain('[REDACTED]');
+    expect(output.metadata).toEqual([null, 12, false, expect.any(Object)]);
   });
 });

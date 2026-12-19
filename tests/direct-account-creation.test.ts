@@ -56,7 +56,7 @@ type Fixture = ReturnType<typeof supabaseFixture>;
 function makeService() {
   const state = {
     profileRow: {
-      data: { role: 'business_admin', full_name: 'Ajay Kumar', is_active: true } as Record<string, unknown> | null,
+      data: { role: 'business_admin', full_name: 'Ajay Kumar', phone: '9876543210', is_active: true } as Record<string, unknown> | null,
       error: null as { message: string } | null,
     },
     deletes: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
@@ -127,6 +127,7 @@ function privilegedForm(overrides: Record<string, string> = {}) {
     fullName: 'Ajay Kumar',
     email: DIRECT_CREATE_ACCOUNTS.business_admin.email,
     password: PASSWORD,
+    phone: '9876543210',
     confirmPassword: PASSWORD,
     ...overrides,
   };
@@ -158,7 +159,7 @@ beforeEach(() => {
 
 describe('Super Admin direct creation — allowed', () => {
   it('creates the AJAY GENERAL Business Admin with the owner-set password', async () => {
-    service.state.profileRow.data = { role: 'business_admin', full_name: 'Ajay Kumar', is_active: true };
+    service.state.profileRow.data = { role: 'business_admin', full_name: 'Ajay Kumar', phone: '9876543210', is_active: true };
     const db = superAdminSession();
 
     const state = await createAccountAction(null, privilegedForm());
@@ -183,7 +184,7 @@ describe('Super Admin direct creation — allowed', () => {
     });
 
     // Auth user created server-side: confirmed, password only in the Auth API
-    // call, placeholder phone, and NO role in client-writable metadata.
+    // call, owner-supplied phone, and NO role in client-writable metadata.
     expect(mocks.createUser).toHaveBeenCalledTimes(1);
     const createArgs = mocks.createUser.mock.calls[0]![0] as {
       email: string;
@@ -198,7 +199,7 @@ describe('Super Admin direct creation — allowed', () => {
     });
     expect(createArgs.user_metadata).toMatchObject({
       full_name: 'Ajay Kumar',
-      phone: '__privileged_business_admin__',
+      phone: '9876543210',
     });
     expect(createArgs.user_metadata).not.toHaveProperty('role');
     expect(createArgs.user_metadata).not.toHaveProperty('account_type');
@@ -225,6 +226,7 @@ describe('Super Admin direct creation — allowed', () => {
     service.state.profileRow.data = {
       role: 'chartered_accountant',
       full_name: 'CA Person',
+      phone: '9876543210',
       is_active: true,
     };
     const db = superAdminSession();
@@ -250,12 +252,12 @@ describe('Super Admin direct creation — allowed', () => {
       p_label: null,
     });
     const createArgs = mocks.createUser.mock.calls[0]![0] as { user_metadata: Record<string, unknown> };
-    expect(createArgs.user_metadata.phone).toBe('__privileged_chartered_accountant__');
+    expect(createArgs.user_metadata.phone).toBe('9876543210');
     expect(JSON.stringify(state)).not.toContain(PASSWORD);
   });
 
   it('accepts the owner-typed capitalisation of the pinned address', async () => {
-    service.state.profileRow.data = { role: 'business_admin', full_name: 'Ajay Kumar', is_active: true };
+    service.state.profileRow.data = { role: 'business_admin', full_name: 'Ajay Kumar', phone: '9876543210', is_active: true };
     const db = superAdminSession();
 
     const state = await createAccountAction(
@@ -310,6 +312,45 @@ describe('privileged creation — refused for every other role', () => {
 // ---------------------------------------------------------------------------
 
 describe('privileged creation — safe refusals and compensation', () => {
+  it('rejects a missing or invalid mobile before creating an account', async () => {
+    const db = superAdminSession();
+    const result = await createAccountAction(null, privilegedForm({ phone: '__privileged_business_admin__' }));
+    expect(result?.error).toContain('valid 10-digit Indian mobile');
+    expect(db.rpcs).toHaveLength(0);
+    expect(mocks.createUser).not.toHaveBeenCalled();
+  });
+
+  it('does not misidentify a role uniqueness violation as definitely a phone duplicate', async () => {
+    superAdminSession();
+    mocks.createUser.mockResolvedValue({ data: null, error: { message: 'phone_already_registered' } });
+    const result = await createAccountAction(null, privilegedForm());
+    expect(result?.error).toContain('phone number or account role');
+  });
+
+  it('does not leak a thrown Auth error and reports an uncertain outcome without deleting the invitation', async () => {
+    superAdminSession();
+    mocks.createUser.mockRejectedValue(new Error(`transport ${PASSWORD}`));
+    const result = await createAccountAction(null, privilegedForm());
+    expect(result?.error).toContain('outcome is unknown');
+    expect(JSON.stringify(result)).not.toContain(PASSWORD);
+    expect(service.state.deletes).toHaveLength(0);
+  });
+
+  it('does not expose an upstream error containing a password', async () => {
+    superAdminSession();
+    mocks.createUser.mockResolvedValue({ data: null, error: { message: `upstream failure ${PASSWORD}` } });
+    const result = await createAccountAction(null, privilegedForm());
+    expect(JSON.stringify(result)).not.toContain(PASSWORD);
+  });
+
+  it('does not claim rollback succeeded when Auth deletion fails', async () => {
+    superAdminSession();
+    service.state.profileRow.data = { role: 'retailer', is_active: true };
+    mocks.deleteUser.mockResolvedValue({ data: null, error: { message: 'failed' } });
+    const result = await createAccountAction(null, privilegedForm());
+    expect(result?.error).toContain('rollback could not be confirmed');
+  });
+
   it('rejects a mismatched password confirmation before any database call', async () => {
     const db = superAdminSession();
     mocks.client.mockReturnValue(db);
@@ -381,6 +422,14 @@ describe('privileged creation — safe refusals and compensation', () => {
     );
     expect(inviteCleanup?.filters).toContainEqual(['id', INVITE_ID]);
     expect(mocks.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('rolls back if the created profile has the wrong mobile', async () => {
+    superAdminSession();
+    service.state.profileRow.data = { role: 'business_admin', full_name: 'Ajay Kumar', phone: '9999999999', is_active: true };
+    const result = await createAccountAction(null, privilegedForm());
+    expect(result?.error).toContain('rolled back');
+    expect(mocks.deleteUser).toHaveBeenCalledWith(NEW_ID);
   });
 
   it('rolls the account back when the created role does not match', async () => {

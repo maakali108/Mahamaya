@@ -5,11 +5,11 @@ import { revalidatePath } from 'next/cache';
 import { createClient, createServiceRoleClient } from '@/lib/supabase/server';
 import { requireSuperAdmin } from '@/lib/admin/control-center/guard';
 import { recordSuperAdminAudit } from '@/lib/admin/super-admin-audit';
+import { normalizePhone } from '@/lib/utils/phone';
 import { createStaffAction, type TeamFormState } from '@/lib/admin/team-actions';
 import {
   DIRECT_CREATE_ACCOUNTS,
   DIRECT_CREATE_ROLE_LABELS,
-  privilegedProfilePhone,
   type DirectCreateAccountType,
 } from '@/lib/accounts/rules';
 
@@ -32,15 +32,14 @@ import {
  *      and `super_admin` is not a member of any accepted enum.
  *   4. The email must equal the owner-pinned address for that type, and the
  *      password confirmation must match — both checked server-side.
- *   5. Rate limit: at most 5 privileged creation attempts per Super Admin
- *      per 15 minutes, counted from the append-only super_admin_audit_logs
- *      (rows can never be deleted, so the counter cannot be reset).
+ *   5. Best-effort rate check from audit rows. It is not an atomic limiter:
+ *      concurrent requests and unaudited failures can evade the count.
  *   6. The database RPC `create_account_invite` re-checks
  *      `current_user_role() = 'super_admin'` itself and reserves the one-time
  *      authorization row (0129); `handle_new_user()` consumes it and assigns
  *      the role — roles never come from user_metadata. Migration 0131's
- *      partial unique index makes a second business_admin/chartered_accountant
- *      impossible even under a race.
+ *      partial unique index, when actually installed, is the race-safe
+ *      role-uniqueness backstop; it is absent in the observed live schema.
  *   7. `auth.admin.createUser()` runs ONLY here, server-side, with the
  *      owner-typed password; the service-role key never leaves the server.
  *      The password is passed to the Auth API in memory and is NEVER logged,
@@ -49,13 +48,11 @@ import {
  *      policy the existing staff flow uses; no confirmation email is sent.
  *
  * Partial-failure safety (compensating workflow):
- *   - invite reserved + createUser fails  → the invite row is deleted, a
- *     retry starts clean;
- *   - createUser succeeds + role mismatch → the auth user is deleted
- *     (profiles cascades) and the action fails loudly; a mis-roled
- *     privileged account never survives;
- *   - every attempt (success or audited failure) leaves an append-only
- *     super_admin_audit_logs row with creator, target email and role.
+ *   - returned Auth errors trigger best-effort invite cleanup; failures are
+ *     reported, not assumed clean; a thrown request has an unknown outcome.
+ *   - profile verification failure triggers best-effort Auth user deletion;
+ *     deletion failure is reported and requires investigation.
+ *   - the audit helper is best-effort and does not cover every failure.
  *
  * CSRF: this is a Next.js Server Action ('use server') — Next validates the
  * Origin/Host header of every action POST, so a cross-site form post cannot
@@ -77,7 +74,8 @@ export type AccountFormState = {
 const privilegedSchema = z.object({
   accountType: z.enum(['business_admin', 'chartered_accountant']),
   fullName: z.string().trim().min(2, 'Enter a full name.'),
-  email: z.string().email('Enter a valid email address.'),
+  email: z.string().trim().email('Enter a valid email address.'),
+  phone: z.string().transform((value) => normalizePhone(value) ?? '').pipe(z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number.')),
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters.')
@@ -115,13 +113,14 @@ export async function createAccountAction(
     accountType,
     fullName: formData.get('fullName'),
     email: formData.get('email'),
+    phone: formData.get('phone'),
     password: formData.get('password'),
     confirmPassword: formData.get('confirmPassword'),
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? 'Invalid input.' };
   }
-  const { fullName, password, confirmPassword } = parsed.data;
+  const { fullName, phone, password, confirmPassword } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();
   const role = parsed.data.accountType as DirectCreateAccountType;
 
@@ -139,29 +138,32 @@ export async function createAccountAction(
 
   const supabase = await createClient();
 
-  // 5) Rate limit — append-only audit rows, so it cannot be reset by deleting
-  // anything. Counts this Super Admin's invite/creation attempts (successful
-  // or failed) in the window.
+  // Best-effort audit-based rate check; not atomic under concurrent requests
+  // and not every failed attempt produces an audit row.
   const cutoff = new Date(Date.now() - RATE_LIMIT_WINDOW_MS).toISOString();
-  const { count: recentAttempts } = await supabase
+  const { count: recentAttempts, error: rateLimitError } = await supabase
     .from('super_admin_audit_logs' as never)
     .select('id', { count: 'exact', head: true } as never)
     .eq('actor_id', actor.id)
     .in('action', ['ACCOUNT_INVITE_CREATED', 'ADMIN_ACCOUNT_CREATED'])
     .gte('created_at', cutoff);
-  if ((recentAttempts ?? 0) >= RATE_LIMIT_MAX) {
+  if (rateLimitError || recentAttempts === null) {
+    return { error: 'Unable to verify the creation rate limit. Nothing was created.' };
+  }
+  if (recentAttempts >= RATE_LIMIT_MAX) {
     return {
       error: `Rate limit: at most ${RATE_LIMIT_MAX} privileged accounts may be created per 15 minutes. Wait a few minutes and try again.`,
     };
   }
 
-  // Friendly duplicate-role pre-check (the hard guarantee is 0131's partial
-  // unique index, which still refuses a concurrent second insert).
-  const { data: existingRoleProfile } = await supabase
+  // The role pre-check is not race-safe without 0131's unique index.
+  // Confirm the migration exists before deploying this flow.
+  const { data: existingRoleProfile, error: roleCheckError } = await supabase
     .from('profiles' as never)
     .select('id')
     .eq('role', role)
     .maybeSingle();
+  if (roleCheckError) return { error: 'Unable to verify existing accounts. Nothing was created.' };
   if (existingRoleProfile) {
     return {
       error: `A ${DIRECT_CREATE_ROLE_LABELS[role]} account already exists. Manage it from Accounts & Access instead of creating another.`,
@@ -170,15 +172,8 @@ export async function createAccountAction(
 
   const adminClient = createServiceRoleClient();
 
-  // Clear any stale, unconsumed invite for this pinned address (a crashed
-  // earlier attempt, or an invitation the owner superseded). Consumed and
-  // revoked rows — the audit trail — are never touched.
-  await adminClient
-    .from('account_invites' as never)
-    .delete()
-    .eq('email', pinned.email)
-    .is('consumed_at', null)
-    .is('revoked_at', null);
+  // Never delete an existing invitation: another workflow may own it.
+  // A conflict is reported by the reservation RPC and requires review.
 
   // 6) Reserve the one-time authorization (the RPC re-checks Super Admin in
   // PostgreSQL and writes its own ACCOUNT_INVITE_CREATED audit row).
@@ -193,8 +188,8 @@ export async function createAccountAction(
   );
   if (inviteError || !inviteId) {
     const message = inviteError?.message ?? '';
-    if (message.includes('ACCOUNT_INVITE_') || message.includes('Super Admin authorization required')) {
-      return { error: message };
+    if (message.includes('ACCOUNT_INVITE_DUPLICATE')) {
+      return { error: 'ACCOUNT_INVITE_DUPLICATE: an authorization already exists for this email. Review it before retrying.' };
     }
     return {
       error:
@@ -204,17 +199,26 @@ export async function createAccountAction(
 
   // 7) Create the auth user with the owner-typed password — server-side only.
   //    handle_new_user() (0129) consumes the invite and assigns the role; the
-  //    placeholder phone keeps profiles.phone UNIQUE without weakening it.
-  const { data: created, error: createError } = await adminClient.auth.admin.createUser({
-    email: pinned.email,
-    password,
-    email_confirm: true,
-    user_metadata: { full_name: fullName, phone: privilegedProfilePhone(role) },
-  });
+  //    real mobile number is stored by the trigger in profiles.phone.
+  let authResult: Awaited<ReturnType<typeof adminClient.auth.admin.createUser>>;
+  try {
+    authResult = await adminClient.auth.admin.createUser({
+      email: pinned.email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName, phone },
+    });
+  } catch {
+    // The server may have committed despite a transport failure. Do not delete
+    // a potentially in-flight reservation or log/return the exception object.
+    return { error: 'Account creation outcome is unknown. Contact support to verify it before retrying.' };
+  }
+  const { data: created, error: createError } = authResult;
 
   if (createError || !created?.user) {
     // Compensate: remove the reserved invite so a retry starts clean.
-    await adminClient.from('account_invites' as never).delete().eq('id', String(inviteId));
+    const { error: cleanupError } = await adminClient.from('account_invites' as never).delete().eq('id', String(inviteId)).is('consumed_at', null);
+    if (cleanupError) return { error: 'Account creation failed and authorization cleanup could not be confirmed. Contact support before retrying.' };
     const message = (createError?.message ?? '').toLowerCase();
     if (
       message.includes('already registered') ||
@@ -224,25 +228,29 @@ export async function createAccountAction(
       return { error: 'An account with this email already exists.' };
     }
     if (message.includes('phone_already_registered')) {
-      return { error: 'That internal phone placeholder is already in use. Nothing was created.' };
+      // The trigger maps every unique violation to this code, including the
+      // singleton role index; do not claim the phone alone caused it.
+      return { error: 'The phone number or account role may already be in use. Review existing accounts before retrying.' };
     }
     return {
-      error: `The account could not be created (${createError?.message ?? 'unknown error'}). The authorisation was removed; nothing was left behind.`,
+      error: 'The account could not be created. Check the account details and contact support before retrying.',
     };
   }
 
-  // Verify the trigger applied the invited role — fail loudly and roll back
-  // rather than leave a privileged account without its role.
+  // Verify the profile created by the trigger; fail closed on any mismatch.
   const { data: profile } = await adminClient
     .from('profiles' as never)
-    .select('role, full_name, is_active')
+    .select('role, full_name, phone, is_active')
     .eq('id', created.user.id)
-    .maybeSingle<{ role: string; full_name: string; is_active: boolean }>();
-  if (profile?.role !== role) {
-    await adminClient.auth.admin.deleteUser(created.user.id);
+    .maybeSingle<{ role: string; full_name: string; phone: string; is_active: boolean }>();
+  if (profile?.role !== role || !profile.is_active || profile.full_name !== fullName || profile.phone !== phone) {
+    const { error: rollbackError } = await adminClient.auth.admin.deleteUser(created.user.id);
+    if (rollbackError) {
+      return { error: 'Account verification failed and rollback could not be confirmed. Contact support immediately; do not retry.' };
+    }
     return {
       error:
-        'The account was created without the requested role and has been rolled back. Nothing is active; investigate before retrying.',
+        'The account profile could not be verified and has been rolled back. Investigate before retrying.',
     };
   }
 

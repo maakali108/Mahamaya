@@ -136,6 +136,7 @@ export function AccountCreateForm({
             id="fullName"
             name="fullName"
             placeholder={isPrivileged ? 'e.g. Ajay Kumar' : 'e.g. Ramesh Kumar'}
+            key={`name-${accountType}`}
             defaultValue={pinned?.fullName || undefined}
             required
             minLength={2}
@@ -159,20 +160,18 @@ export function AccountCreateForm({
           </div>
         ) : null}
 
-        {accountType === 'staff' ? (
-          <div>
-            <Label htmlFor="phone">Phone</Label>
-            <Input
-              id="phone"
-              name="phone"
-              type="tel"
-              placeholder="10-digit mobile number"
-              required
-              inputMode="numeric"
-              autoComplete="off"
-            />
-          </div>
-        ) : null}
+        <div>
+          <Label htmlFor="phone">Phone</Label>
+          <Input
+            id="phone"
+            name="phone"
+            type="tel"
+            placeholder="10-digit mobile number"
+            required
+            inputMode="numeric"
+            autoComplete="off"
+          />
+        </div>
 
         <div>
           <Label htmlFor="email">Email</Label>
@@ -181,15 +180,13 @@ export function AccountCreateForm({
             name="email"
             type="email"
             placeholder="you@business.com"
+            key={`email-${accountType}`}
             defaultValue={pinned?.email}
-            readOnly={Boolean(pinned)}
             required
             autoComplete="off"
-            className={pinned ? 'bg-ink-50 text-ink-600' : undefined}
-            title={pinned ? 'Fixed by the owner for this account type' : undefined}
           />
           {pinned ? (
-            <p className="mt-1 text-xs text-ink-500">Fixed by the owner for this account type.</p>
+            <p className="mt-1 text-xs text-ink-500">Must match the owner-specified address for this account type.</p>
           ) : null}
         </div>
 
