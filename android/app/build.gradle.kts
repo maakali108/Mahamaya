@@ -225,6 +225,10 @@ kotlin {
  */
 tasks.withType<Test>().configureEach {
   systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+  // Robolectric downloads its Android runtime artifacts separately from the
+  // Gradle dependency cache. Use Maven Central's canonical endpoint explicitly
+  // so a repo1 endpoint outage does not turn rendered tests into false failures.
+  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2/")
 }
 
 dependencies {
