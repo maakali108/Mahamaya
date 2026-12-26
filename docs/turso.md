@@ -1,4 +1,9 @@
-# Turso (optional read cache)
+# Turso (optional read cache) — LEGACY DOCUMENTATION
+
+> **v1.3 migration notice:** this document describes the existing search-suggestion cache only. The target architecture is documented in
+> [`docs/mahamaya/TURSO_ARCHITECTURE_V1_3.md`](mahamaya/TURSO_ARCHITECTURE_V1_3.md). The new authoritative core uses
+> `lib/turso/core-client.ts` and `turso/migrations/`; it must never use this cache or fall back to Supabase application tables.
+> The legacy fallback remains only while existing routes are being migrated and must be removed during cutover.
 
 Turso is an **optional, non-authoritative** layer. It stores derived,
 disposable copies of data that Supabase already owns, purely to avoid repeating
