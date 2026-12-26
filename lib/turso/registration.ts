@@ -18,6 +18,7 @@ export const retailerRegistrationSchema = z
   .object({
     fullName: z.string().trim().min(2, 'Enter the owner name.').max(120),
     shopName: z.string().trim().min(2, 'Enter the shop name.').max(120),
+    areaId: z.string().uuid('Select a valid service area.'),
     phone: z
       .string()
       .transform((value) => normalizePhone(value))
@@ -63,6 +64,12 @@ export async function createPendingRetailer(
 
   const tx = await client.transaction('write');
   try {
+    const area = await tx.execute({
+      sql: 'SELECT id FROM areas WHERE id = ? AND is_active = 1',
+      args: [data.areaId],
+    });
+    if (area.rows.length !== 1) throw new Error('INVALID_AREA');
+
     await tx.execute({
       sql: `INSERT INTO profiles
               (supabase_user_id, email, phone, full_name, role, is_active)
@@ -73,8 +80,8 @@ export async function createPendingRetailer(
     await tx.execute({
       sql: `INSERT INTO retailer_profiles
               (supabase_user_id, shop_name, owner_name, gst_number, state,
-               district, city_village, pin_code, full_address, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
+               district, city_village, pin_code, full_address, status, area_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
     args: [
       supabaseUserId,
       data.shopName,
@@ -85,6 +92,7 @@ export async function createPendingRetailer(
       data.cityVillage,
       data.pinCode,
       data.fullAddress,
+      data.areaId,
     ],
     });
 

@@ -95,15 +95,18 @@ Identity contact fields live in `profiles`; shop and delivery details live in `r
 
 The migration seeds only the six role reference rows. It does **not** seed users, Super Admin credentials, customers, products, categories, orders, inventory, financial records, or transactions. Permission catalog entries and role assignments will be added only after the final permission matrix is approved.
 
+`turso/migrations/0002_catalog_taxonomy.sql` is the first business-data schema slice. It defines `areas`, `brands`, `categories`, and `products`, plus nullable `area_id` and `assigned_salesman_id` relationships on `retailer_profiles`. It creates no business rows. Catalog money is stored as integer paise (`base_price_paise` and `cost_price_paise`); IDs are TEXT because the verified Auth identity is carried as TEXT. The new catalog tables use SQLite `STRICT` typing and UUID-shaped ID checks so fractional money and malformed identifiers are rejected. The migration does not claim to convert the pack, pricing, compliance, inventory, order, or other business modules.
+
 ### Implemented foundation (not a route cutover)
 
 - `turso/migrations/0001_core_identity.sql` and `scripts/turso-migrate.mjs` provide the versioned core schema and transactional migration runner.
 - `lib/turso/core.ts` provides Turso profile/RBAC lookup, bounded pending-retailer listing, and the Super Admin-only retailer review transaction.
 - `lib/turso/admin.ts` provides transactional profile role/active changes, immediate server-side enforcement, last-active-Super-Admin protection, and sensitive audit events.
 - `lib/turso/identity.ts` and `lib/turso/supabase-auth.ts` define the verified-Auth-user boundary; no JWT is trusted without server-side GoTrue verification. Profile, retailer approval, and effective permissions are loaded in one SQL snapshot with revoke precedence.
-- `lib/turso/registration.ts` validates the complete v1.3 field set, rejects client-supplied privilege fields, and writes only a `PENDING` retailer profile. Passwords are never inserted into Turso.
-- Isolated `/api/turso/v1/session`, `/api/turso/v1/retailers/pending`, `/api/turso/v1/retailers/[id]/review`, and `/api/turso/v1/admin/profiles/[id]/access` handlers use the same server-only identity and repository boundaries. They do not replace existing website or `/api/mobile/v1` routes.
-- `tests/turso-core.test.ts`, `tests/turso-api.test.ts`, and `tests/turso-identity-registration.test.ts` use isolated temporary file databases and mocked Auth verification. They do not use or modify a remote database.
+- `lib/turso/registration.ts` validates the complete v1.3 field set, including an active `areaId`, rejects client-supplied privilege fields, and writes only a `PENDING` retailer profile. Passwords are never inserted into Turso.
+- `lib/turso/catalog.ts` provides active-retailer brand/category reads and exact active-product counts from Turso. Every query repeats the active profile/retailer predicate; no retailer ID, role, or permission is accepted from the request.
+- Isolated `/api/turso/v1/session`, `/api/turso/v1/retailers/pending`, `/api/turso/v1/retailers/[id]/review`, `/api/turso/v1/admin/profiles/[id]/access`, `/api/turso/v1/catalog/brands`, and `/api/turso/v1/catalog/categories` handlers use the same server-only identity and repository boundaries. They do not replace existing website or `/api/mobile/v1` routes.
+- `tests/turso-core.test.ts`, `tests/turso-api.test.ts`, `tests/turso-identity-registration.test.ts`, `tests/turso-catalog.test.ts`, and `tests/turso-catalog-rollback.test.ts` use isolated temporary file databases and mocked Auth verification. They do not use or modify a remote database.
 
 Run the focused checks with `corepack pnpm vitest run tests/turso-core.test.ts tests/turso-api.test.ts tests/turso-identity-registration.test.ts`. The migration runner was also smoke-tested twice against a temporary local file (apply, then idempotent skip); remote Turso behavior remains unverified.
 
@@ -155,6 +158,7 @@ Prepare Vercel environment variables securely. Production deployment and any des
 - Roll back application code through small Git commits and the previous verified Vercel deployment; do not roll back by deleting Turso business data.
 - A Turso schema migration is applied in a transaction and recorded in `schema_migrations`.
 - `turso/rollbacks/0001_core_identity.down.sql` is a review-only initial-schema rollback artifact. It refuses to run when identity, retailer, approval, audit, permission, bootstrap, non-reference role, or later-migration state exists. It is not executed by the migration runner and requires separate owner confirmation plus a backup before any real rollback.
+- `turso/rollbacks/0002_catalog_taxonomy.down.sql` is likewise review-only. It refuses to discard areas, brands, categories, products, retailer area assignments, or later migrations; its empty-schema removal path is tested against local libSQL.
 - A schema rollback requires a reviewed, additive migration and explicit owner confirmation when it could affect data.
 - Existing Supabase objects and migrations are not dropped as part of routine rollback.
 - No old Supabase business records are imported, and no dual-write to Supabase is introduced.
@@ -173,4 +177,4 @@ Prepare Vercel environment variables securely. Production deployment and any des
 
 ## 8. Current increment boundary
 
-This increment adds documentation, a non-destructive core Turso schema/migration runner, strict server-only identity/RBAC/registration foundations, isolated session/review/pending-list/profile-access APIs, and local tests. It does not switch existing Supabase-backed routes, remove Storage workflows, create an Auth user, apply a remote migration, import data, or deploy. The legacy cache and existing routes remain explicitly marked for later cutover.
+This increment adds documentation, a non-destructive core Turso schema/migration runner, strict server-only identity/RBAC/registration foundations, an initial catalog taxonomy schema, isolated session/review/pending-list/profile-access/catalog APIs, guarded rollbacks, and local tests. It does not switch existing Supabase-backed routes, remove Storage workflows, create an Auth user, apply a remote migration, import data, or deploy. The legacy cache and existing routes remain explicitly marked for later cutover. Packs, pricing, compliance writes, inventory, orders, payments, and the remaining business modules are still unconverted.

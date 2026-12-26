@@ -1,13 +1,18 @@
-# Turso (optional read cache) — LEGACY DOCUMENTATION
+# Turso (legacy read cache and authoritative core)
 
-> **v1.3 migration notice:** this document describes the existing search-suggestion cache only. The target architecture is documented in
-> [`docs/mahamaya/TURSO_ARCHITECTURE_V1_3.md`](mahamaya/TURSO_ARCHITECTURE_V1_3.md). The new authoritative core uses
-> `lib/turso/core-client.ts` and `turso/migrations/`; it must never use this cache or fall back to Supabase application tables.
-> The legacy fallback remains only while existing routes are being migrated and must be removed during cutover.
+> **v1.3 migration notice:** the cache section below describes the existing
+> search-suggestion cache only. The target architecture is documented in
+> [`docs/mahamaya/TURSO_ARCHITECTURE_V1_3.md`](mahamaya/TURSO_ARCHITECTURE_V1_3.md).
+> The authoritative core uses `lib/turso/core-client.ts` and `turso/migrations/`;
+> it must never use this cache or fall back to Supabase application tables.
+> The legacy cache fallback remains only while existing routes are being
+> migrated and must be removed during cutover.
 
-Turso is an **optional, non-authoritative** layer. It stores derived,
+The **legacy cache** is an optional, non-authoritative layer. It stores derived,
 disposable copies of data that Supabase already owns, purely to avoid repeating
-cheap-but-frequent read queries.
+cheap-but-frequent read queries. This does not describe the separate authoritative
+Turso schema: the isolated identity and catalog taxonomy repositories in
+`lib/turso/` read their own Turso tables and do not use this cache.
 
 **The app is fully functional with Turso switched off.** If the environment
 variables are absent, or Turso is unreachable, every call falls through to the
@@ -24,10 +29,11 @@ afterwards.
 
 That is the entire scope today.
 
-## What is deliberately NOT cached
+## What the legacy cache must NOT cache
 
-Never move these to Turso. They are authoritative reads and must stay on
-Supabase, where RLS applies:
+Do not add these to the legacy cache. Until a module is cut over, its existing
+route may still read Supabase; after cutover, the same business rule belongs in
+the authoritative Turso repository, not in this disposable cache:
 
 - Authentication, sessions, roles, permissions
 - Cart contents and cart validation
@@ -38,7 +44,8 @@ Supabase, where RLS applies:
 - Retailer approval state
 - Anything a user can write
 
-"Recently viewed" also stays where it is — in `localStorage`, hydrated through
+The initial Turso catalog taxonomy migration is an authoritative schema, not a
+cache entry. "Recently viewed" also stays in `localStorage`, hydrated through
 `loadPricedProductsAction`, so prices are always priced live per retailer.
 
 ## Guarantees enforced in code
@@ -61,9 +68,12 @@ Supabase, where RLS applies:
 
 `lib/turso/catalog.ts`:
 
-- The only caller-facing helpers, scoped to search suggestions.
-- The cache key is the normalised query string only — never a user id —
-  because the payload contains nothing user-specific.
+- Retains the search-suggestion cache helpers; their cache key is the normalised
+  query string only, never a user id, because that payload has no user-specific
+  data.
+- Also contains the separate authoritative Turso brand/category repository
+  functions. Those functions are not cached and repeat active-retailer
+  authorization in SQL.
 
 ## Authorisation is never cached
 
@@ -74,8 +84,9 @@ data, one retailer's cache entry is safe to serve to another.
 
 ## Schema
 
-One generic key/value table. Business-shaped tables must not be added here —
-that would create the duplicate business database the architecture forbids.
+One generic key/value table. Business-shaped tables must not be added to this
+cache schema. Authoritative business tables belong only in versioned files under
+`turso/migrations/`, never in this legacy cache.
 
 ```sql
 CREATE TABLE IF NOT EXISTS cache_entries (

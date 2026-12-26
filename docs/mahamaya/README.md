@@ -19,8 +19,13 @@ existing application has already been cut over.
 
 - `turso/migrations/0001_core_identity.sql` — fresh core schema; six role
   reference rows only, no users or business records.
+- `turso/migrations/0002_catalog_taxonomy.sql` — areas, brands, categories,
+  products, and retailer area/salesman relationships; schema only, with integer
+  paise money columns and no business seed data.
 - `turso/rollbacks/0001_core_identity.down.sql` — review-only, guarded initial
   schema rollback; never run automatically.
+- `turso/rollbacks/0002_catalog_taxonomy.down.sql` — review-only, guarded
+  empty-catalog rollback; refuses to discard catalog or retailer relationships.
 - `scripts/turso-migrate.mjs` — server-side, transactional migration runner.
 - `lib/turso/core-client.ts` — fail-closed server-only client for the new core
   path (separate from the legacy optional search cache).
@@ -30,14 +35,19 @@ existing application has already been cut over.
   last-Super-Admin protection and sensitive audit events.
 - `lib/turso/identity.ts` — verified-Auth-user + Turso identity gate.
 - `lib/turso/supabase-auth.ts` — server-only GoTrue token verifier adapter.
-- `lib/turso/registration.ts` — strict v1.3 registration validation and
-  pending-retailer transaction; passwords are never persisted.
-- `app/api/turso/v1/` — isolated session, pending-retailer list/review, and
-  profile-access route handlers; existing website/mobile routes are unchanged.
+- `lib/turso/registration.ts` — strict v1.3 registration validation, active-area
+  validation, and pending-retailer transaction; passwords are never persisted.
+- `lib/turso/catalog.ts` — authoritative Turso active-retailer brand/category
+  reads and exact active-product counts, while retaining the existing optional
+  search-suggestion cache helpers.
+- `app/api/turso/v1/` — isolated session, pending-retailer list/review,
+  profile-access, and catalog brand/category route handlers; existing
+  website/mobile routes are unchanged.
 - `scripts/audit-mahamaya-migration.mjs` — read-only static migration inventory.
-- `tests/turso-core.test.ts`, `tests/turso-api.test.ts`, and
-  `tests/turso-identity-registration.test.ts` — isolated temporary-file database
-  and route tests.
+- `tests/turso-core.test.ts`, `tests/turso-api.test.ts`,
+  `tests/turso-identity-registration.test.ts`, `tests/turso-catalog.test.ts`, and
+  `tests/turso-catalog-rollback.test.ts` — isolated temporary-file database,
+  route, constraint, and rollback tests.
 
 ## Local verification
 
@@ -46,7 +56,7 @@ Use the pnpm lockfile; do not use the currently mismatched npm lockfile:
 ```bash
 corepack pnpm install --frozen-lockfile
 corepack pnpm typecheck
-corepack pnpm vitest run tests/turso-core.test.ts tests/turso-api.test.ts tests/turso-identity-registration.test.ts
+corepack pnpm vitest run tests/turso-core.test.ts tests/turso-api.test.ts tests/turso-identity-registration.test.ts tests/turso-catalog.test.ts tests/turso-catalog-rollback.test.ts
 corepack pnpm test
 corepack pnpm lint
 corepack pnpm build

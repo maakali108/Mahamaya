@@ -5,6 +5,11 @@
 **Baseline:** `6be9b290e3b1ebb4af9416fff9bf03f0e564b36c`
 **Scope:** static audit of the tracked website, Android, SQL, configuration, and test source. No remote application records were read, imported, changed, or deleted.
 
+> This is a historical baseline audit. Later isolated Turso identity and catalog
+> taxonomy implementation is recorded in `MIGRATION_INVENTORY.md`,
+> `TURSO_ARCHITECTURE_V1_3.md`, and `VERIFICATION.md`; the baseline counts below
+> are not presented as the current converted-object counts.
+
 ## 1. Executive result
 
 The repository is a large, working B2B application, not a blank starter. It contains both the website and a native Android client. Supabase currently provides Auth, Postgres/RLS, RPCs, and Storage. Turso is present only as an optional search-suggestion cache. The v1.3 target therefore requires a substantial, phased data-access migration; it cannot be completed safely as a single rewrite.
@@ -104,7 +109,13 @@ Referenced bucket/purpose groups include:
 
 ## 7. Turso findings
 
-`lib/turso/client.ts`, `cache.ts`, `catalog.ts`, and `types.ts` implement an optional, non-authoritative key/value cache for search suggestions. Missing credentials or Turso failures currently fall back to Supabase. This is explicitly incompatible with the v1.3 target and must be removed from the authoritative data path during migration.
+At this baseline, `lib/turso/client.ts`, `cache.ts`, `catalog.ts`, and `types.ts`
+implement an optional, non-authoritative key/value cache for search suggestions.
+Missing credentials or Turso failures currently fall back to Supabase. This legacy
+cache path is incompatible with the v1.3 target and must be removed from the
+authoritative data path during migration. The later `catalog.ts` taxonomy
+repository functions are a separate authoritative Turso implementation; see the
+current inventory and architecture documents.
 
 The existing `lib/turso/client.ts` is a **legacy optional search cache** and still has a Supabase fallback. It must not be used by the new authoritative core. The controlled foundation adds `lib/turso/core-client.ts`, which fails closed when `TURSO_DATABASE_URL` or `TURSO_AUTH_TOKEN` is absent and never falls back to Supabase. The old cache remains only until existing routes are migrated; it is not an authoritative or hidden secondary database.
 

@@ -11,13 +11,14 @@
 | Check | Result |
 |---|---|
 | `corepack pnpm install --frozen-lockfile` | Passed; pnpm lockfile used |
-| Focused Turso tests | **3 files / 30 tests passed** (`turso-core`, `turso-api`, `turso-identity-registration`) |
-| Focused Turso + Android static checks | **4 files / 55 tests passed** (the three Turso files plus `android-project-integrity`) |
-| Full website test suite, `corepack pnpm test` | **315 files / 4,527 tests passed** on code commit `5de680d` |
+| Focused Turso tests | **5 files / 40 tests passed** (`turso-core`, `turso-api`, `turso-identity-registration`, `turso-catalog`, `turso-catalog-rollback`) |
+| Focused Turso + Android static checks | **4 files / 55 tests passed** at the earlier `5de680d` checkpoint |
+| Full website test suite, `corepack pnpm test` | **317 files / 4,537 tests passed** on the final catalog/strict-constraint change set |
 | `corepack pnpm typecheck` | Passed |
 | `corepack pnpm lint` | Passed |
 | `corepack pnpm build` | Passed; Next.js 16.4.5 production build compiled and generated all pages |
-| Local migration runner smoke test | First run applied `0001_core_identity.sql`; second run skipped it; exactly six roles and one ledger row remained |
+| Local migration runner smoke test | First run applied `0001_core_identity.sql` and `0002_catalog_taxonomy.sql`; second run skipped both; exactly six roles, two ledger rows, and zero business rows remained |
+| Catalog rollback tests | Empty-schema removal and guarded non-empty rollback passed against real file-backed libSQL |
 | Android static integrity tests | Included in the passing full website suite (`android-project-integrity`, 25 tests) |
 
 The full test command emitted expected negative-path error logs from tests that
@@ -62,11 +63,14 @@ is retained here for auditability rather than hidden.
 
 ## Migration boundary
 
-This checkpoint contains the core identity/RBAC schema, transactional migration
-runner, verified-Auth/Turso identity adapter, registration repository, isolated
-session/retailer-review/pending-list/profile-access APIs, static audit tooling,
-and tests. It is **not** a claim that the complete 129-migration Supabase
-business-data conversion or the website/Android cutover is complete.
+This checkpoint contains the core identity/RBAC schema, initial catalog taxonomy
+schema, transactional migration runner, verified-Auth/Turso identity adapter,
+registration repository with active-area validation, isolated
+session/retailer-review/pending-list/profile-access/catalog APIs, guarded
+rollbacks, static audit tooling, and tests. It is **not** a claim that the
+complete 129-migration Supabase business-data conversion or the website/Android
+cutover is complete. Packs, pricing, compliance writes, inventory, orders,
+payments, generated types, and the remaining modules are still open.
 
 Owner decisions remain required for the permission matrix and legacy-role
 mapping, first-Super-Admin bootstrap, email/phone Auth confirmation policy,

@@ -4,7 +4,8 @@
 
 Branch: `arena/ee5158ce-mahamaya`
 
-Base/HEAD at audit: `6be9b290e3b1ebb4af9416fff9bf03f0e564b36c`
+Audit base HEAD: `cbb804fdaaa16e9357fcf6d646c877cb93add0f1`; the subsequent
+catalog taxonomy change set on this branch is included in the counts below.
 
 This is a static, read-only inventory. It does not query a remote Supabase
 project, read business rows, or prove that a remote migration has been applied.
@@ -22,16 +23,17 @@ It never prints environment values or credentials.
 
 | Area | Actual count |
 |---|---:|
-| Working-tree files visible to the audit | 2,120 |
+| Working-tree files visible to the audit | 2,127 |
 | Website `page.tsx` files | 161 |
-| App route handlers, including the isolated Turso API slice | 85 |
+| App route handlers, including the isolated Turso API slice | 87 |
 | Existing mobile v1 route handlers | 60 |
 | Supabase migration SQL files | 129 |
 | Supabase rollback SQL files | 57 |
 | Supabase SQL files overall | 195 |
-| New Turso SQL files | 2 |
+| All SQL files overall | 200 |
+| New Turso SQL files (migrations and review-only rollbacks) | 4 |
 | Android Kotlin/KTS files | 289 |
-| Test files matching the audit pattern | 315 |
+| Test files matching the audit pattern | 317 |
 
 Migration numbers run from `0001` through `0133`; the gaps are `0061`, `0075`,
 `0076`, and `0113`. Gaps are inventory facts, not permission to invent or replay
@@ -40,7 +42,7 @@ missing migrations.
 ## Supabase application-source heuristics
 
 The scan covers TypeScript/JavaScript files under `app/`, `lib/`, and
-`components/` (including the new untracked migration files at audit time):
+`components/` (including the current catalog files):
 
 | Heuristic | Files |
 |---|---:|
@@ -58,7 +60,7 @@ false positives such as non-database `.from()` calls require individual review.
 
 ## SQL conversion inventory
 
-The audit separates **195 Supabase SQL files** from the **2 new Turso SQL files**.
+The audit separates **195 Supabase SQL files** from the **4 new Turso SQL files**.
 Lexical counts below include comments and therefore are conversion-work
 indicators, not executable statement counts.
 
@@ -78,15 +80,37 @@ indicators, not executable statement counts.
 | `JSONB` text | 312 | 280 | 28 |
 | `GRANT`/`REVOKE` text | 831 | 713 | 108 |
 
-The separate Turso schema contains 10 `CREATE TABLE` statements, 4 triggers,
-4 indexes, and 10 guarded `DROP TABLE` statements in its review-only rollback.
-These are new SQLite/libSQL objects, not a conversion of the historical
-PostgreSQL schema.
+Across the two Turso migrations and their two review-only rollbacks, the lexical
+audit finds 14 `CREATE TABLE`, 4 `ALTER TABLE`, 14 `DROP TABLE`, 4 triggers, and
+17 index statements. These include rollback statements and comments; they are
+new SQLite/libSQL objects, not a conversion of the historical PostgreSQL schema.
+The actual fresh migrations create 14 tables (10 core + 4 catalog), 4 reference/
+audit triggers, and 17 indexes, with no business seed rows.
 
 These counts demonstrate why blind PostgreSQL-to-SQLite copying is unsafe.
 RLS, `SECURITY DEFINER`, triggers, grants, enum/type operations, JSONB, PL/pgSQL,
 `RETURNING`, and database-side authorization need explicit conversion or
 server-side replacements. No such conversion has been applied remotely.
+
+## Disposable final-schema introspection
+
+On 2026-12-24, the existing PGlite harness applied the complete historical
+migration chain to a disposable local PostgreSQL database with minimal Auth and
+Storage platform stubs. Querying `information_schema` and `pg_catalog` found:
+
+| Source object | Count |
+|---|---:|
+| Relations | 146 (140 base tables + 6 views) |
+| Columns | 1,593 |
+| Constraints | 950 |
+| Index definitions | 394 |
+| Routine rows, including overloads/platform routines | 333 |
+
+This is a source-mapping aid only. It is not a live remote schema dump, not a
+count of converted Turso objects, and not evidence that any remote migration or
+data import occurred. The detailed introspection output was temporary and is not
+committed; future conversion work should regenerate it from the reviewed source
+chain and record per-object mappings explicitly.
 
 ## Dependency map highlights
 
@@ -138,9 +162,15 @@ until the owner-approved target is implemented.
 
 ## Conversion status
 
-The new Turso core schema and the isolated `/api/turso/v1` session, pending
-retailer, retailer review, and profile-access APIs are local implementation work
-only. The complete 129-migration conversion, live identity import/bootstrap,
-website/Android cutover, Storage solution, and production verification remain
-**BLOCKED** pending the owner decisions and remote access listed in
-`TURSO_ARCHITECTURE_V1_3.md`.
+The Turso core schema, the initial catalog taxonomy schema, guarded rollbacks,
+and isolated `/api/turso/v1` session, pending-retailer, retailer-review,
+profile-access, brand, and category APIs are local implementation work only.
+The brand/category reads use verified Auth identity plus Turso active-retailer
+checks and exact active-product counts. Existing Supabase-backed website/mobile
+routes remain unchanged pending owner-approved cutover.
+
+The complete 129-migration conversion, pack/pricing/compliance/inventory/order/
+payment modules, generated-type conversion, live identity import/bootstrap,
+website/Android cutover, Storage solution, remote migration/data import, and
+production verification remain **BLOCKED** pending the owner decisions and
+remote access listed in `TURSO_ARCHITECTURE_V1_3.md`.

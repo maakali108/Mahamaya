@@ -18,6 +18,11 @@ const migration = await readFile(
   new URL('../turso/migrations/0001_core_identity.sql', import.meta.url),
   'utf8',
 );
+const catalogMigration = await readFile(
+  new URL('../turso/migrations/0002_catalog_taxonomy.sql', import.meta.url),
+  'utf8',
+);
+const AREA = '20000000-0000-4000-8000-000000000001';
 
 let client: Client;
 let temporaryDirectory: string;
@@ -27,6 +32,11 @@ beforeEach(async () => {
   client = createClient({ url: `file:${path.join(temporaryDirectory, 'test.db')}` });
   await client.execute('PRAGMA foreign_keys = ON');
   await client.executeMultiple(migration);
+  await client.executeMultiple(catalogMigration);
+  await client.execute({
+    sql: 'INSERT INTO areas (id, name) VALUES (?, ?)',
+    args: [AREA, 'Gaya'],
+  });
 });
 
 afterEach(async () => {
@@ -37,6 +47,7 @@ afterEach(async () => {
 const registration = {
   fullName: 'Test Owner',
   shopName: 'Test Shop',
+  areaId: AREA,
   phone: '+91 98765 43210',
   email: 'OWNER@EXAMPLE.TEST',
   password: 'not-a-database-password',
@@ -166,7 +177,7 @@ describe('v1.3 retailer registration repository', () => {
 
     const retailer = await client.execute({
       sql: `SELECT shop_name, owner_name, gst_number, state, district,
-                   city_village, pin_code, full_address, status
+                   city_village, pin_code, full_address, status, area_id
             FROM retailer_profiles WHERE supabase_user_id = ?`,
       args: ['auth-user-id'],
     });
@@ -180,6 +191,7 @@ describe('v1.3 retailer registration repository', () => {
       pin_code: '823001',
       full_address: '12 Test Road, Gaya, Bihar',
       status: 'PENDING',
+      area_id: AREA,
     });
     const audit = await client.execute('SELECT metadata_json FROM audit_logs');
     expect(audit.rows[0]?.metadata_json).toBe('{}');
