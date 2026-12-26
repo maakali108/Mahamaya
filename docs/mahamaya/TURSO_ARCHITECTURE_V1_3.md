@@ -100,7 +100,7 @@ The migration seeds only the six role reference rows. It does **not** seed users
 - `turso/migrations/0001_core_identity.sql` and `scripts/turso-migrate.mjs` provide the versioned core schema and transactional migration runner.
 - `lib/turso/core.ts` provides Turso profile/RBAC lookup, bounded pending-retailer listing, and the Super Admin-only retailer review transaction.
 - `lib/turso/admin.ts` provides transactional profile role/active changes, immediate server-side enforcement, last-active-Super-Admin protection, and sensitive audit events.
-- `lib/turso/identity.ts` and `lib/turso/supabase-auth.ts` define the verified-Auth-user boundary; no JWT is trusted without server-side GoTrue verification.
+- `lib/turso/identity.ts` and `lib/turso/supabase-auth.ts` define the verified-Auth-user boundary; no JWT is trusted without server-side GoTrue verification. Profile, retailer approval, and effective permissions are loaded in one SQL snapshot with revoke precedence.
 - `lib/turso/registration.ts` validates the complete v1.3 field set, rejects client-supplied privilege fields, and writes only a `PENDING` retailer profile. Passwords are never inserted into Turso.
 - Isolated `/api/turso/v1/session`, `/api/turso/v1/retailers/pending`, `/api/turso/v1/retailers/[id]/review`, and `/api/turso/v1/admin/profiles/[id]/access` handlers use the same server-only identity and repository boundaries. They do not replace existing website or `/api/mobile/v1` routes.
 - `tests/turso-core.test.ts`, `tests/turso-api.test.ts`, and `tests/turso-identity-registration.test.ts` use isolated temporary file databases and mocked Auth verification. They do not use or modify a remote database.

@@ -12,6 +12,8 @@ existing application has already been cut over.
   Supabase/Turso SQL counts and Android/configuration audit results.
 - `TURSO_ARCHITECTURE_V1_3.md` — target boundaries, identity/RBAC rules,
   migration/rollback plan, and owner decisions.
+- `VERIFICATION.md` — exact local and GitHub Actions passed/blocked results,
+  including the Android debug retry and remaining owner gates.
 
 ## Controlled foundation added
 
