@@ -117,6 +117,35 @@ describe('Turso identity boundary', () => {
       code: 'account_inactive',
     });
   });
+
+  it('loads role, approval, and revoke-precedence permissions from one snapshot', async () => {
+    await addProfile('retailer-user', 'RETAILER');
+    await addRetailer('retailer-user', 'ACTIVE');
+    await client.executeMultiple(`
+      INSERT INTO permissions (code, description) VALUES
+        ('catalog.read', 'Read catalog'),
+        ('catalog.write', 'Write catalog');
+      INSERT INTO role_permissions (role_code, permission_code) VALUES
+        ('RETAILER', 'catalog.read'),
+        ('RETAILER', 'catalog.write');
+      INSERT INTO user_permission_overrides
+        (supabase_user_id, permission_code, effect, updated_by)
+      VALUES ('retailer-user', 'catalog.write', 'REVOKE', 'retailer-user');
+    `);
+    const verifier = vi.fn(async (): Promise<VerifiedAuthUser> => ({
+      id: 'retailer-user',
+      email: 'retailer@example.test',
+    }));
+
+    await expect(resolveCoreIdentity(client, 'token', verifier)).resolves.toMatchObject({
+      ok: true,
+      identity: {
+        role: 'RETAILER',
+        permissions: ['catalog.read'],
+        retailer: { status: 'ACTIVE' },
+      },
+    });
+  });
 });
 
 describe('v1.3 retailer registration repository', () => {
